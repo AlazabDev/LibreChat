@@ -8,7 +8,7 @@ const compose = read('docker-compose.prod.yml');
 const cfg = read('librechat.alazab.yaml');
 const env = read('.env.alazab.example');
 const service = name => {
-  const m = compose.match(new RegExp('^  '+name+':\\n([\\s\\S]*?)(?=^  [a-z][a-z_-]*:|^networks:|$)','m'));
+  const m = compose.match(new RegExp('^  '+name+':\\n([\\s\\S]*?)(?=^  [a-z][a-z_-]*:|^networks:|(?![\\s\\S]))','m'));
   assert.ok(m, name); return m[1];
 };
 test('production environment has unique keys and no floating default image tags',()=>{

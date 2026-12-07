@@ -22,12 +22,14 @@ services:
     restart: unless-stopped
     depends_on:
       mongodb: { condition: service_healthy }
-      meilisearch: { condition: service_started }
-      rag_api: { condition: service_started }
+      meilisearch: { condition: service_healthy }
+      rag_api: { condition: service_healthy }
     env_file: [.env]
     environment:
       HOST: 0.0.0.0
       NODE_ENV: production
+      MONGO_USER: ""
+      MONGO_PASSWORD: ""
       NODE_OPTIONS: --max-old-space-size=${API_NODE_HEAP_MB:-2048}
       # كلمة المرور يجب أن تكون hex/alnum كي لا تحتاج URL-encoding
       MONGO_URI: mongodb://${MONGO_APP_USER:?}:${MONGO_APP_PASSWORD:?}@mongodb:27017/LibreChat?authSource=LibreChat
@@ -122,6 +124,12 @@ services:
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?}
     volumes:
       - ./meili_data_v1.35.1:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health >/dev/null || wget -qO- http://127.0.0.1:7700/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks: [internal]
     logging: *logging
 
@@ -161,6 +169,12 @@ services:
       RAG_OPENAI_BASEURL: ${RAG_OPENAI_BASEURL:-}
       EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-openai}
       EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-text-embedding-3-small}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import os,urllib.request; urllib.request.urlopen(\"http://127.0.0.1:\"+os.environ[\"RAG_PORT\"]+\"/health\", timeout=4).close()'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     networks: [internal]
     logging: *logging
 

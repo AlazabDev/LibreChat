@@ -252,6 +252,26 @@ mcpServers:
     timeout: 60000
     chatMenu: true
 
+  alazab-knowledge:
+    type: streamable-http
+    url: https://api.alazab.com/knowledge/mcp
+    requiresOAuth: true
+    oauth:
+      authorization_url: https://api.alazab.com/knowledge/oauth/authorize
+      token_url: https://api.alazab.com/knowledge/oauth/token
+      client_id: librechat
+      client_secret: ${KNOWLEDGE_MCP_CLIENT_SECRET}
+      redirect_uri: https://chat.alazab.com/api/mcp/alazab-knowledge/oauth/callback
+      scope: knowledge:read knowledge:write
+      token_exchange_method: basic_auth_header
+      token_endpoint_auth_methods_supported: [client_secret_basic]
+      grant_types_supported: [authorization_code, refresh_token]
+      code_challenge_methods_supported: [S256]
+      send_resource_parameter: true
+    startup: false
+    timeout: 60000
+    chatMenu: true
+
   alazab-catalog:
     type: stdio
     command: node

@@ -22,19 +22,24 @@ services:
     restart: unless-stopped
     depends_on:
       mongodb: { condition: service_healthy }
-      meilisearch: { condition: service_started }
-      rag_api: { condition: service_started }
+      meilisearch: { condition: service_healthy }
+      rag_api: { condition: service_healthy }
     env_file: [.env]
     environment:
       HOST: 0.0.0.0
       NODE_ENV: production
+      MONGO_USER: ""
+      MONGO_PASSWORD: ""
+      NODE_OPTIONS: --max-old-space-size=${API_NODE_HEAP_MB:-2048}
       # كلمة المرور يجب أن تكون hex/alnum كي لا تحتاج URL-encoding
-      MONGO_URI: mongodb://${MONGO_USER:?}:${MONGO_PASSWORD:?}@mongodb:27017/LibreChat?authSource=admin
+      MONGO_URI: mongodb://${MONGO_APP_USER:?}:${MONGO_APP_PASSWORD:?}@mongodb:27017/LibreChat?authSource=LibreChat
       MEILI_HOST: http://meilisearch:7700
-      RAG_API_URL: http://rag_api:${RAG_PORT:-8088}
+      RAG_API_URL: http://rag_api:${RAG_PORT:-8000}
       CONFIG_PATH: /app/librechat.yaml
       LIBRECHAT_TEMP_CREDENTIALS_PATH: /app/data/.env.temp
-    expose: ["3080"]            # داخلي فقط، يصل إليه nginx
+    expose: ["3080"]
+    ports: ["127.0.0.1:${LIBRECHAT_HOST_PORT:-3080}:3080"]
+    mem_limit: ${API_MEM_LIMIT:-3g}
     volumes:
       - ./librechat.yaml:/app/librechat.yaml:ro
       - ./images:/app/client/public/images
@@ -53,7 +58,7 @@ services:
     logging: *logging
 
   admin-panel:
-    image: registry.librechat.ai/librechat-ai/librechat-admin-panel:${ADMIN_PANEL_IMAGE_TAG:-latest}
+    image: registry.librechat.ai/librechat-ai/librechat-admin-panel:${ADMIN_PANEL_IMAGE_TAG:?set pinned ADMIN_PANEL_IMAGE_TAG}
     container_name: admin-panel
     restart: unless-stopped
     depends_on: [api]
@@ -64,10 +69,13 @@ services:
       VITE_API_BASE_URL: ${DOMAIN_CLIENT:?}
       SESSION_COOKIE_SECURE: "true"
     expose: ["3000"]
+    ports: ["127.0.0.1:${ADMIN_PANEL_HOST_PORT:-3002}:3000"]
+    mem_limit: ${ADMIN_MEM_LIMIT:-512m}
     networks: [internal]
     logging: *logging
 
   nginx:
+    profiles: [standalone-proxy]
     image: nginx:1.27.0-alpine
     container_name: LibreChat-NGINX
     restart: unless-stopped
@@ -82,14 +90,19 @@ services:
 
   mongodb:
     image: mongo:8.0.20
+    mem_limit: ${MONGO_MEM_LIMIT:-3g}
+    command: [mongod, --wiredTigerCacheSizeGB, '${MONGO_CACHE_GB:-1.5}']
     container_name: chat-mongodb
     restart: unless-stopped
     # المصادقة مفعّلة (لا --noauth). المستخدم يُنشأ عند أول تشغيل على data-node فارغ.
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?}
+      MONGO_APP_USER: ${MONGO_APP_USER:?}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?}
     volumes:
       - ./data-node:/data/db
+      - ./deploy/mongo-app-init.js:/docker-entrypoint-initdb.d/10-alazab-app.js:ro
     healthcheck:
       test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"]
       interval: 20s
@@ -101,19 +114,28 @@ services:
 
   meilisearch:
     image: getmeili/meilisearch:v1.35.1
+    mem_limit: ${MEILI_MEM_LIMIT:-2g}
     container_name: chat-meilisearch
     restart: unless-stopped
     environment:
       MEILI_ENV: production
+      MEILI_MAX_INDEXING_MEMORY: ${MEILI_MAX_INDEXING_MEMORY:-1Gb}
       MEILI_NO_ANALYTICS: "true"
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?}
     volumes:
       - ./meili_data_v1.35.1:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health >/dev/null || wget -qO- http://127.0.0.1:7700/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks: [internal]
     logging: *logging
 
   vectordb:
     image: pgvector/pgvector:0.8.0-pg15-trixie
+    mem_limit: ${PG_MEM_LIMIT:-1g}
     container_name: vectordb
     restart: unless-stopped
     environment:
@@ -131,21 +153,40 @@ services:
     logging: *logging
 
   rag_api:
-    image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:${RAG_IMAGE_TAG:-latest}
+    image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:${RAG_IMAGE_TAG:?set pinned RAG_IMAGE_TAG}
     container_name: rag_api
+    mem_limit: ${RAG_MEM_LIMIT:-2g}
     restart: unless-stopped
     depends_on:
       vectordb: { condition: service_healthy }
-    env_file: [.env]
     environment:
       DB_HOST: vectordb
-      RAG_PORT: ${RAG_PORT:-8088}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      RAG_PORT: ${RAG_PORT:-8000}
+      RAG_OPENAI_API_KEY: ${RAG_OPENAI_API_KEY:-}
+      RAG_OPENAI_BASEURL: ${RAG_OPENAI_BASEURL:-}
+      EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-openai}
+      EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-text-embedding-3-small}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c 'import os,urllib.request; urllib.request.urlopen("http://127.0.0.1:"+os.environ["RAG_PORT"]+"/health", timeout=4).close()'
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     networks: [internal]
     logging: *logging
 
 networks:
   internal:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${LIBRECHAT_SUBNET:-172.29.88.0/24}
 
 volumes:
   pgdata2:

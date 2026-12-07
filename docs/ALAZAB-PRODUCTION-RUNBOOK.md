@@ -1,0 +1,12 @@
+# Production staging runbook
+
+Use `develop` in staging only. Never overwrite an existing `.env`, database directory, encryption keys or `librechat.yaml`.
+
+1. New install only: `cp .env.alazab.example .env`; set secrets and explicitly qualified image tags. `cp librechat.alazab.yaml librechat.yaml` only if absent. Existing install: merge values manually; keep JWT and CREDS values.
+2. Default mode assumes existing host TLS reverse proxy. API listens on 127.0.0.1:3080, admin on 127.0.0.1:3002. Configure host nginx to forward original Host and HTTPS scheme, overwrite untrusted X-Forwarded-For, disable buffering for SSE. Validate admin path routing separately. Standalone-only nginx is available with `--profile standalone-proxy` after checking ports and certificates.
+3. Check `docker network ls` and inspect subnets before selecting LIBRECHAT_SUBNET. Run `bash deploy/preflight.sh`. No secrets should be printed.
+4. Existing Mongo data: stop application writes; preserve unique data using the existing backup policy; start only Mongo with the new env and unchanged root credentials; run `docker compose -f docker-compose.prod.yml exec mongodb sh -ec 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin /docker-entrypoint-initdb.d/10-alazab-app.js'`. Verify app-user authentication before starting API. Existing application passwords are not silently reset. Fresh data directories initialize automatically. Never delete data-node to rerun init.
+5. RAG credentials: explicit environment only. Verify the pinned RAG image's actual environment contract and embedding provider before startup. No Azure fallback assumed.
+6. Knowledge MCP already exists on develop with client `librechat`, explicit OAuth URLs and callback. Set `KNOWLEDGE_MCP_CLIENT_SECRET` in .env. Verify protected resource metadata, authorization server, token exchange, PKCE and scope checks. No secret in Git.
+7. HITL: test rejection, approval, replay, restart, expiry and bypass attempts. All MCP tools initially require review except explicit deny rules. Only allow audited read-only tools after tools/list inventory. Shared gateway token does not establish individual employee identity.
+8. Remaining gates: PRD-01 stable release qualification; PRD-07 real image probes; RAG contract and admin routing; CI, staging tests and live MCP OAuth. Do not deploy to production until accepted.

@@ -42,8 +42,8 @@ interface:
     share: true
   mcpServers:
     use: true
-    create: true
-    share: true
+    create: false
+    share: false
 
 fileConfig:
   serverFileSizeLimit: 100
@@ -77,9 +77,16 @@ endpoints:
   agents:
     toolApproval:
       enabled: true
-      mode: bypass
-      agentModes: true
+      mode: default
+      agentModes: false
+      allowAlways: false
       grantLookupTimeoutMs: 3000
+      deny:
+        - 'mcp:*:delete_*'
+        - 'mcp:*:drop_*'
+      ask:
+        - 'mcp:*:*'
+      reason: 'Review {tool} before execution.'
     checkpointer:
       type: 'mongo'
 
@@ -180,6 +187,11 @@ endpoints:
 # - chatMenu: true  => تظهر أدوات الخادم في قائمة اختيار الأدوات بالواجهة.
 # - serverInstructions => تعليمات أمان ومطابقة خاصة بكل نظام أعمال.
 # ----------------------------------------------------------------------
+mcpSettings:
+  allowedDomains:
+    - 'https://mcp.alazab.com'
+    - 'https://api.alazab.com'
+
 mcpServers:
   daftra:
     type: streamable-http

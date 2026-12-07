@@ -170,7 +170,10 @@ services:
       EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-openai}
       EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-text-embedding-3-small}
     healthcheck:
-      test: ["CMD-SHELL", "python -c 'import os,urllib.request; urllib.request.urlopen(\"http://127.0.0.1:\"+os.environ[\"RAG_PORT\"]+\"/health\", timeout=4).close()'"]
+      test:
+        - CMD-SHELL
+        - >-
+          python -c 'import os,urllib.request; urllib.request.urlopen("http://127.0.0.1:"+os.environ["RAG_PORT"]+"/health", timeout=4).close()'
       interval: 30s
       timeout: 5s
       retries: 5

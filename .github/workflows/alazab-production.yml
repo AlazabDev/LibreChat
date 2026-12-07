@@ -1,0 +1,39 @@
+name: Alazab production contract
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test deploy/production-contract.test.cjs
+      - run: bash -n deploy/preflight.sh
+      - name: Validate Compose with synthetic values only
+        shell: bash
+        run: |
+          cp .env.alazab.example .env
+          cp librechat.alazab.yaml librechat.yaml
+          cat >> .env.ci <<'EOF'
+          IMAGE_TAG=ci-test
+          ADMIN_PANEL_IMAGE_TAG=ci-test
+          RAG_IMAGE_TAG=ci-test
+          MONGO_PASSWORD=synthetic
+          MONGO_APP_PASSWORD=syntheticapp
+          POSTGRES_DB=ci
+          POSTGRES_USER=ci
+          POSTGRES_PASSWORD=synthetic
+          MEILI_MASTER_KEY=synthetic-ci-only
+          ADMIN_PANEL_SESSION_SECRET=synthetic-ci-only-not-production
+          EOF
+          set -a
+          source .env.ci
+          set +a
+          bash deploy/preflight.sh

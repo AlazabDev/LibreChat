@@ -30,7 +30,7 @@ services:
       NODE_ENV: production
       NODE_OPTIONS: --max-old-space-size=${API_NODE_HEAP_MB:-2048}
       # كلمة المرور يجب أن تكون hex/alnum كي لا تحتاج URL-encoding
-      MONGO_URI: mongodb://${MONGO_USER:?}:${MONGO_PASSWORD:?}@mongodb:27017/LibreChat?authSource=admin
+      MONGO_URI: mongodb://${MONGO_APP_USER:?}:${MONGO_APP_PASSWORD:?}@mongodb:27017/LibreChat?authSource=LibreChat
       MEILI_HOST: http://meilisearch:7700
       RAG_API_URL: http://rag_api:${RAG_PORT:-8000}
       CONFIG_PATH: /app/librechat.yaml
@@ -96,8 +96,11 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?}
+      MONGO_APP_USER: ${MONGO_APP_USER:?}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?}
     volumes:
       - ./data-node:/data/db
+      - ./deploy/mongo-app-init.js:/docker-entrypoint-initdb.d/10-alazab-app.js:ro
     healthcheck:
       test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"]
       interval: 20s
